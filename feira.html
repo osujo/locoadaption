@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rotas Acessíveis - Maceió</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+
+  <style>
+    /* =========================================
+       Design inspirado no Moovit (não oficial)
+       ========================================= */
+    :root {
+      --bg: #ffffff;
+      --surface: #f5f7fa;
+      --card: #ffffff;
+      --text: #1f2a37;
+      --muted: #6b7280;
+      --primary: #0077b6;    /* azul vibrante */
+      --primary-600: #01679d;
+      --accent: #00b4d8;     /* ciano */
+      --success: #22c55e;    /* verde rotas acessíveis */
+      --danger: #ef4444;     /* alertas */
+      --shadow: 0 10px 30px rgba(2, 8, 20, 0.08);
+      --radius: 16px;
+      --radius-sm: 12px;
+      --radius-lg: 22px;
+    }
+    body.dark-mode {
+      --bg: #0b0f14;
+      --surface: #11161c;
+      --card: #141a22;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --primary: #00b4d8;
+      --primary-600: #0797b8;
+      --accent: #16a3c7;
+      --success: #34d399;
+      --danger: #f87171;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: var(--bg);
+      color: var(--text);
+      transition: background .35s ease, color .35s ease;
+    }
+
+    /* ===== Topbar (estilo Moovit) ===== */
+    .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 76px;
+      display: grid;
+      grid-template-columns: 240px 1fr 220px;
+      align-items: center;
+      gap: 12px;
+      padding: 0 18px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+      z-index: 1500;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 800; letter-spacing: .2px;
+    }
+    .brand .logo {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      color: #fff; font-weight: 900;
+    }
+    .searchbar {
+      display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;
+      align-items: center;
+    }
+    .field {
+      background: var(--surface);
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 12px 16px;
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: inset 0 1px 0 rgba(0,0,0,0.02);
+      transition: border .2s ease, background .35s ease;
+    }
+    .field input {
+      border: none; outline: none; background: transparent; color: var(--text);
+      width: 100%; font-size: 15px;
+    }
+    .cta {
+      border: none; outline: none; cursor: pointer;
+      padding: 12px 18px; border-radius: 999px;
+      background: var(--primary); color: #fff; font-weight: 700;
+      transition: transform .08s ease, background .25s ease, box-shadow .25s ease;
+      box-shadow: 0 6px 20px rgba(0, 119, 182, .25);
+    }
+    .cta:hover { background: var(--primary-600); }
+    .cta:active { transform: translateY(1px) scale(0.99); }
+
+    .actions { display: flex; gap: 10px; justify-content: flex-end; align-items: center; }
+    .icon-btn {
+      width: 44px; height: 44px; border-radius: 999px; border: none; cursor: pointer;
+      background: var(--surface); color: var(--text);
+      display: grid; place-items: center; box-shadow: inset 0 1px 0 rgba(0,0,0,0.03);
+      transition: background .25s ease;
+    }
+    .icon-btn:hover { background: rgba(0,0,0,0.06); }
+
+    /* ===== MAPA ===== */
+    #map { position: fixed; inset: 76px 0 0 0; }
+    .leaflet-container { background: var(--surface); }
+
+    /* ===== Dock inferior (botões) ===== */
+    .dock {
+      position: fixed; left: 16px; bottom: 16px; display: flex; gap: 10px; z-index: 1400;
+    }
+    .dock .pill {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.05);
+      background: var(--card); box-shadow: var(--shadow);
+      cursor: pointer; user-select: none; font-weight: 600;
+      transition: transform .08s ease, background .35s ease;
+    }
+    .dock .pill:hover { transform: translateY(-1px); }
+
+    /* ===== Cards flutuantes ===== */
+    .card {
+      position: fixed; left: 16px; bottom: 74px; width: 360px; max-width: calc(100% - 32px);
+      background: var(--card); color: var(--text); border-radius: var(--radius);
+      box-shadow: var(--shadow); padding: 16px; z-index: 1400; display: none;
+      animation: pop .18s ease-out;
+    }
+    .card.show { display: block; }
+    .card h3 { margin: 0 0 12px; font-size: 18px; }
+    .row { display: flex; gap: 10px; }
+    .row > * { flex: 1; }
+    .divider { height: 1px; background: rgba(0,0,0,0.06); margin: 12px 0; }
+
+    @keyframes pop { from { transform: translateY(8px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }
+
+    /* ===== Chips / Toggles ===== */
+    .chip {
+      padding: 10px 14px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.07);
+      background: var(--surface); cursor: pointer; font-weight: 600; font-size: 14px;
+    }
+    .chip.active { background: rgba(34, 197, 94, .1); border-color: rgba(34,197,94,.4); }
+
+    /* ===== FAB reportar alerta ===== */
+    .fab {
+      position: fixed; right: 16px; bottom: 16px; width: 56px; height: 56px; border-radius: 999px; border: none;
+      display: grid; place-items: center; background: var(--danger); color: #fff; font-size: 22px; cursor: pointer;
+      box-shadow: var(--shadow); z-index: 1400; transition: transform .08s ease, filter .25s ease;
+    }
+    .fab:hover { filter: brightness(1.05); }
+    .fab:active { transform: translateY(1px) scale(.99); }
+
+    /* ===== Login Modal ===== */
+    .login-overlay {
+      position: fixed; inset: 0; display: grid; place-items: center; z-index: 2000;
+      background: rgba(0,0,0,.55); backdrop-filter: blur(3px);
+    }
+    .login-box {
+      width: min(420px, 92vw); background: var(--card); color: var(--text);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 22px;
+    }
+    .login-box h2 { margin: 0 0 12px; }
+    .stack { display: grid; gap: 10px; }
+    .btn { border: none; padding: 12px 16px; border-radius: 12px; font-weight: 700; cursor: pointer; }
+    .btn.primary { background: var(--primary); color: #fff; }
+    .btn.ghost { background: var(--surface); color: var(--text); }
+
+    /* Util */
+    .muted { color: var(--muted); font-size: 13px; }
+    .hidden { display: none !important; }
+    .success { color: var(--success); }
+  </style>
+</head>
+<body>
+  <!-- ===== LOGIN / CADASTRO ===== -->
+  <div class="login-overlay" id="loginOverlay">
+    <div class="login-box">
+      <h2>Bem-vindo(a) 👋</h2>
+      <p class="muted">Entre ou crie sua conta para salvar alertas e rotas.</p>
+      <div class="stack" style="margin-top:10px;">
+        <div class="field"><span>👤</span><input id="loginUsuario" placeholder="Usuário" /></div>
+        <div class="field"><span>🔒</span><input id="loginSenha" placeholder="Senha" type="password" /></div>
+        <button class="btn primary" onclick="fazerLogin()">Entrar</button>
+      </div>
+      <div class="divider"></div>
+      <h3 style="margin:0 0 8px;">Criar conta</h3>
+      <div class="stack">
+        <div class="field"><span>👤</span><input id="cadUsuario" placeholder="Novo usuário" /></div>
+        <div class="field"><span>🔒</span><input id="cadSenha" placeholder="Nova senha" type="password" /></div>
+        <button class="btn ghost" onclick="criarConta()">Criar conta</button>
+      </div>
+      <p class="muted" style="margin-top:10px;">⚠️ Protótipo: dados ficam no seu navegador (localStorage).</p>
+    </div>
+  </div>
+
+  <!-- ===== TOPBAR ===== -->
+  <header class="topbar">
+    <div class="brand"><div class="logo">RA</div><div>Rotas Acessíveis</div></div>
+    <div class="searchbar">
+      <div class="field"><span>📍</span><input id="origem" placeholder="Origem (ex: Pajuçara)" /></div>
+      <div class="field"><span>🎯</span><input id="destino" placeholder="Destino (ex: Terminal)" /></div>
+      <button class="cta" onclick="tracarRota()">Pesquisar rota</button>
+    </div>
+    <div class="actions">
+      <button class="icon-btn" id="userBadge" title="Usuário"></button>
+      <button class="icon-btn" onclick="toggleDarkMode()" title="Alternar tema">🌙</button>
+      <button class="icon-btn" onclick="logout()" title="Sair">🚪</button>
+    </div>
+  </header>
+
+  <!-- ===== MAPA ===== -->
+  <div id="map"></div>
+
+  <!-- ===== DOCK / BOTÕES ===== -->
+  <div class="dock">
+    <div class="pill" onclick="toggleCard('cardTransportes')">🚌 Transportes</div>
+    <div class="pill" onclick="toggleCard('cardAcessibilidade')">♿ Acessibilidade</div>
+    <div class="pill" onclick="toggleCard('cardAlertas')">⚠️ Alertas</div>
+  </div>
+
+  <!-- ===== CARDS ===== -->
+  <section class="card" id="cardTransportes">
+    <h3>Transportes públicos</h3>
+    <select id="transporteSelect" class="field" style="border-radius:12px;">
+      <option value="">Selecione</option>
+      <option value="onibus">🚌 Ônibus Adaptado</option>
+      <option value="vans">🚐 Vans Acessíveis</option>
+      <option value="metro">🚇 Metrô com Elevador</option>
+    </select>
+    <div class="divider"></div>
+    <div class="muted">Dica: toque nos marcadores para ver detalhes.</div>
+  </section>
+
+  <section class="card" id="cardAcessibilidade">
+    <h3>Preferências de rota</h3>
+    <div class="row">
+      <button class="chip" id="chipIdosos" onclick="presetRotas('idosos', this)">👴 Perfil: Idosos</button>
+      <button class="chip" id="chipCadeirantes" onclick="presetRotas('cadeirantes', this)">♿ Perfil: Cadeirantes</button>
+    </div>
+    <div class="divider"></div>
+    <label class="field" style="border-radius:12px;">
+      <input type="checkbox" id="rotaAcessivel" style="margin-right:8px;"> Priorizar calçadas/rotas a pé
+    </label>
+    <p class="muted">Quando ativo, a rota usa perfil de caminhada (mais seguro para acessibilidade).</p>
+  </section>
+
+  <section class="card" id="cardAlertas">
+    <h3>Alertas de acessibilidade</h3>
+    <div id="listaAlertas" class="stack"></div>
+    <div class="divider"></div>
+    <button class="btn" onclick="limparAlertasUsuario()">Limpar meus alertas</button>
+  </section>
+
+  <!-- FAB reportar alerta -->
+  <button class="fab" title="Reportar alerta" onclick="ativarModoAlerta()">⚠️</button>
+
+  <!-- ===== Scripts ===== -->
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.min.js"></script>
+
+  <script>
+    let usuarioLogado = null;
+    let map, rotaAtual;
+    let marcadores = [];
+    let modoAlerta = false;
+
+    // Pontos de referência
+    const pontos = {
+      idosos: [
+        {coords: [-9.6481, -35.7080], nome: "Ponto com assento preferencial"},
+        {coords: [-9.6510, -35.7120], nome: "Praça com rampas"}
+      ],
+      cadeirantes: [
+        {coords: [-9.6465, -35.7040], nome: "Terminal com elevador"},
+        {coords: [-9.6525, -35.7100], nome: "Ponto de ônibus adaptado"}
+      ]
+    };
+
+    const transportes = {
+      onibus: [
+        {coords: [-9.6450, -35.7070], nome: "Linha 101 - Adaptado"},
+        {coords: [-9.6550, -35.7130], nome: "Linha 202 - Adaptado"}
+      ],
+      vans: [
+        {coords: [-9.6500, -35.7050], nome: "Van acessível - Centro"},
+        {coords: [-9.6420, -35.7110], nome: "Van acessível - Pajuçara"}
+      ],
+      metro: [
+        {coords: [-9.6400, -35.7200], nome: "Estação Central com elevador"}
+      ]
+    };
+
+    // ====== Autenticação (localStorage) ======
+    function criarConta() {
+      const u = document.getElementById('cadUsuario').value.trim();
+      const s = document.getElementById('cadSenha').value;
+      if (!u || !s) return alert('Preencha usuário e senha.');
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      if (contas[u]) return alert('Usuário já existe.');
+      contas[u] = { senha: s, alertas: [] };
+      localStorage.setItem('contas', JSON.stringify(contas));
+      alert('Conta criada! Faça login.');
+    }
+    function fazerLogin() {
+      const u = document.getElementById('loginUsuario').value.trim();
+      const s = document.getElementById('loginSenha').value;
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      if (!contas[u] || contas[u].senha !== s) return alert('Usuário ou senha incorretos.');
+      usuarioLogado = u;
+      document.getElementById('loginOverlay').classList.add('hidden');
+      document.getElementById('userBadge').textContent = '👤 ' + usuarioLogado;
+      carregarAlertasUsuario();
+    }
+    function logout() {
+      usuarioLogado = null;
+      document.getElementById('loginOverlay').classList.remove('hidden');
+    }
+
+    // ====== Mapa ======
+    function initMap() {
+      map = L.map('map').setView([-9.6498, -35.7089], 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+      // Clique para reportar alerta
+      map.on('click', (e) => {
+        if (!modoAlerta) return;
+        const descricao = prompt('Descreva o problema (ex: escadaria sem rampa)');
+        if (!descricao || !usuarioLogado) { modoAlerta = false; return; }
+        const alerta = { coords: [e.latlng.lat, e.latlng.lng], nome: descricao };
+        const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+        contas[usuarioLogado].alertas.push(alerta);
+        localStorage.setItem('contas', JSON.stringify(contas));
+        addAlertaMarker(alerta);
+        renderAlertasLista();
+        modoAlerta = false;
+        alert('Alerta registrado!');
+      });
+    }
+
+    function addMarker(p, iconUrl) {
+      const opts = iconUrl ? { icon: L.icon({ iconUrl, iconSize: [30,30] }) } : undefined;
+      const m = L.marker(p.coords, opts).addTo(map).bindPopup(p.nome);
+      marcadores.push(m);
+      return m;
+    }
+
+    function limparMarcadores() { marcadores.forEach(m => map.removeLayer(m)); marcadores = []; }
+
+    function mostrarPontos(tipo) {
+      limparMarcadores();
+      (pontos[tipo]||[]).forEach(p => addMarker(p));
+    }
+
+    // ====== Transportes ======
+    document.getElementById('transporteSelect').addEventListener('change', function(){
+      const tipo = this.value; if (!tipo) return;
+      limparMarcadores();
+      (transportes[tipo]||[]).forEach(p => addMarker(p, 'https://cdn-icons-png.flaticon.com/512/194/194216.png'));
+      // reexibe alertas também
+      carregarAlertasUsuario(true);
+    });
+
+    // ====== Alertas ======
+    function addAlertaMarker(a) {
+      addMarker(a, 'https://cdn-icons-png.flaticon.com/512/565/565547.png').bindPopup('⚠️ ' + a.nome);
+    }
+
+    function carregarAlertasUsuario(naoLimpar) {
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      const alertas = (contas[usuarioLogado]?.alertas)||[];
+      if (!naoLimpar) limparMarcadores();
+      alertas.forEach(addAlertaMarker);
+      renderAlertasLista();
+    }
+
+    function renderAlertasLista() {
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      const alertas = (contas[usuarioLogado]?.alertas)||[];
+      const box = document.getElementById('listaAlertas');
+      box.innerHTML = '';
+      if (alertas.length === 0) {
+        box.innerHTML = '<p class="muted">Sem alertas ainda. Use o botão vermelho (⚠️) para reportar no mapa.</p>';
+        return;
+      }
+      alertas.forEach((a, i) => {
+        const row = document.createElement('div');
+        row.className = 'field';
+        row.style.borderRadius = '12px';
+        row.innerHTML = `⚠️ <div style="font-weight:700">${a.nome}</div><div class="muted">(${a.coords.map(v=>v.toFixed(4)).join(', ')})</div>`;
+        const del = document.createElement('button'); del.className = 'icon-btn'; del.textContent = '🗑️';
+        del.onclick = () => { removerAlerta(i); };
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    }
+
+    function removerAlerta(idx) {
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      const lista = contas[usuarioLogado]?.alertas || [];
+      lista.splice(idx, 1);
+      contas[usuarioLogado].alertas = lista;
+      localStorage.setItem('contas', JSON.stringify(contas));
+      carregarAlertasUsuario();
+    }
+
+    function limparAlertasUsuario() {
+      if (!confirm('Remover todos os seus alertas?')) return;
+      const contas = JSON.parse(localStorage.getItem('contas')||'{}');
+      if (contas[usuarioLogado]) contas[usuarioLogado].alertas = [];
+      localStorage.setItem('contas', JSON.stringify(contas));
+      carregarAlertasUsuario();
+    }
+
+    // ====== Roteamento ======
+    async function geocodificar(texto) {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(texto+', Maceió, Brasil')}`;
+      const r = await fetch(url); const j = await r.json();
+      return j?.length ? [parseFloat(j[0].lat), parseFloat(j[0].lon)] : null;
+    }
+
+    async function tracarRota() {
+      const origemTxt = document.getElementById('origem').value.trim();
+      const destinoTxt = document.getElementById('destino').value.trim();
+      if (!origemTxt || !destinoTxt) return alert('Informe origem e destino.');
+
+      // Spinner visual no botão
+      const btn = event?.target?.closest('button') || document.querySelector('.cta');
+      const old = btn.textContent; btn.textContent = 'Carregando…'; btn.disabled = true;
+
+      try {
+        const apenasAcessivel = document.getElementById('rotaAcessivel')?.checked;
+        const o = await geocodificar(origemTxt);
+        const d = await geocodificar(destinoTxt);
+        if (!o || !d) return alert('Não encontrei um dos endereços.');
+        if (rotaAtual) map.removeControl(rotaAtual);
+        rotaAtual = L.Routing.control({
+          waypoints: [L.latLng(o[0], o[1]), L.latLng(d[0], d[1])],
+          language: 'pt-BR',
+          router: L.Routing.osrmv1({ serviceUrl: 'https://router.project-osrm.org/route/v1', profile: (apenasAcessivel?'foot':'car') })
+        }).addTo(map);
+      } finally {
+        btn.textContent = old; btn.disabled = false;
+      }
+    }
+
+    // ====== UI ======
+    function toggleDarkMode() { document.body.classList.toggle('dark-mode'); }
+
+    function toggleCard(id) {
+      const el = document.getElementById(id);
+      const isOpen = el.classList.contains('show');
+      document.querySelectorAll('.card').forEach(c => c.classList.remove('show'));
+      if (!isOpen) el.classList.add('show');
+    }
+
+    function presetRotas(tipo, el) {
+      document.getElementById('chipIdosos').classList.remove('active');
+      document.getElementById('chipCadeirantes').classList.remove('active');
+      el.classList.add('active');
+      mostrarPontos(tipo);
+      // abre card transportes como sugestão
+      document.getElementById('cardTransportes').classList.add('show');
+    }
+
+    function ativarModoAlerta() {
+      if (!usuarioLogado) return alert('Faça login para reportar.');
+      modoAlerta = true; alert('Clique no mapa para marcar o alerta.');
+    }
+
+    // Start
+    initMap();
+  </script>
+</body>
+</html>
